@@ -1,0 +1,49 @@
+<button id="start">Ekran + Kamera Ulashish</button>
+<video id="screenVideo" autoplay playsinline></video>
+<video id="cameraVideo" autoplay playsinline></video>
+
+<script>
+let pc = new RTCPeerConnection();
+let ws = new WebSocket("ws://localhost:8080"); // signalling server
+
+ws.onmessage = async (e) => {
+  let msg = JSON.parse(e.data);
+  if (msg.answer) await pc.setRemoteDescription(msg.answer);
+  if (msg.candidate) await pc.addIceCandidate(msg.candidate);
+};
+
+pc.onicecandidate = (e) => {
+  if (e.candidate) ws.send(JSON.stringify({ candidate: e.candidate }));
+};
+
+// Remote video streamlarni ko‘rsatish
+pc.ontrack = (e) => {
+  if (e.track.kind === "video") {
+    if (!document.querySelector("#remoteVideo")) {
+      let v = document.createElement("video");
+      v.id = "remoteVideo";
+      v.autoplay = true;
+      v.playsinline = true;
+      document.body.appendChild(v);
+    }
+    document.querySelector("#remoteVideo").srcObject = e.streams[0];
+  }
+};
+
+document.getElementById("start").onclick = async () => {
+  // 1) Ekranni olish
+  const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  screenStream.getTracks().forEach(t => pc.addTrack(t, screenStream));
+  document.getElementById("screenVideo").srcObject = screenStream;
+
+  // 2) Kamerani olish
+  const camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  camStream.getTracks().forEach(t => pc.addTrack(t, camStream));
+  document.getElementById("cameraVideo").srcObject = camStream;
+
+  // Offer yaratish
+  let offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  ws.send(JSON.stringify({ offer }));
+};
+</script>
